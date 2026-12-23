@@ -1,5 +1,6 @@
 import * as L from './logic.js';
 import * as S from './store.js';
+import { telaAnalise, graficoTema, ui as an } from './analise.js';
 
 const tela = document.getElementById('tela'), menu = document.getElementById('menu'), aviso = document.getElementById('aviso');
 let logado = false, dados = null, busca = '', filtro = 'todos', previa = null, proj = null;
@@ -137,7 +138,7 @@ function listaAssuntos() {
     if (!on) return `<div class="card">${cab}</div>`;
     if (!s) return `<div class="card">${cab}${escolherData(a)}</div>`;
     const marca = ef.find(r => r.tipo === 'aula' && r.aulaId === a.n), hist = ef.filter(r => r.tipo === 'bloco' && r.aulaId === a.n);
-    return `<div class="card">${cab}${placar(String(a.n), s.questoes)}
+    return `<div class="card">${cab}${placar(String(a.n), s.questoes)}${graficoTema(s.blocos)}
       <div class="linha esp"><span class="cresce mut">Aula assistida em ${br(marca.data)}</span><button class="t" data-ac="abrirData" data-id="${a.n}">Mudar data</button>${hist.length ? '' : `<button class="t" data-ac="anular" data-id="${marca.id}">Desmarcar</button>`}</div>
       ${dataAula === a.n ? escolherData(a, marca) : ''}${[...hist].reverse().map(linhaLanc).join('')}</div>`;
   }).join('')}`;
@@ -174,17 +175,7 @@ function tProvas() {
   <h2>Histórico</h2>${[...ps].reverse().map(linhaLanc).join('')}` : ''}`;
 }
 
-function tProgresso() {
-  const { cron, est, ef } = contexto(), mods = [...new Set(cron.aulas.map(a => a.modulo))], ids = new Set(cron.aulas.map(a => a.n));
-  const blocos = ef.filter(r => r.tipo === 'bloco' && ids.has(r.aulaId));
-  const tx = l => l.length ? l.reduce((s, r) => s + r.acertos, 0) / l.reduce((s, r) => s + r.acertos + r.erros, 0) : null;
-  const meses = [...new Set(blocos.map(r => r.data.slice(0, 7)))];
-  const fracos = cron.aulas.filter(a => est[a.n]?.pct != null).sort((a, b) => est[a.n].pct - est[b.n].pct).slice(0, 10);
-  return `<h1>Progresso das revisões</h1><div class="card"><b>Evolução mensal</b>${grafico(meses.map(m => ({ rotulo: m.slice(5) + '/' + m.slice(0, 4), p: tx(blocos.filter(r => r.data.startsWith(m))) })))}</div>
-  <div class="card"><table><tr><th>Módulo</th><th>Acertos</th><th>Aulas feitas</th></tr>${mods.map(m => { const as = cron.aulas.filter(a => a.modulo === m), set = new Set(as.map(a => a.n)), t = tx(blocos.filter(r => set.has(r.aulaId)));
-    return `<tr><td>${esc(m)}</td><td class="${cor(t)}">${pc(t)}</td><td>${as.filter(a => est[a.n]).length}/${as.length}</td></tr>`; }).join('')}</table></div>
-  <h2>10 assuntos mais fracos</h2>${fracos.map(a => `<button class="card topo" data-ac="irAssunto" data-id="${a.n}"><span class="cresce">${esc(a.nome)}</span><b class="${cor(est[a.n].pct)}">${pc(est[a.n].pct)}</b></button>`).join('') || '<div class="card mut">Sem dados.</div>'}`;
-}
+const tProgresso = () => telaAnalise(contexto());
 
 function tImportar() {
   return `<h1>Importar cronograma</h1><div class="card"><p>Selecione o arquivo <b>cronograma.json</b>.</p><input type="file" accept=".json,application/json" data-arq="cron" aria-label="arquivo do cronograma"></div>
@@ -321,10 +312,30 @@ const acoes = {
     avisar('Estudo zerado.', registrar({ tipo: 'zerar' }).id, 10000);
   },
   desfazerZerar(id) { if (confirm('Recuperar o estudo anterior? O que foi lançado depois de zerar será mantido junto.')) { proj = null; corrigir(id, { anulado: true }); avisar('Estudo anterior recuperado.'); } },
+  anAba(k) { an.aba = k; desenhar(); scrollTo(0, 0); },
+  anDias(d) { an.dias = +d; desenhar(); },
+  anTema(n) { an.tema = +n; desenhar(); },
+  anTodos() { an.todos = !an.todos; desenhar(); },
+  anLista(k) { an.lista = k; an.todos = false; const veio = an.aba !== 'temas'; an.aba = 'temas'; desenhar(); if (veio) document.getElementById('listaTemas')?.scrollIntoView(); },
+  csv() {
+    const { cron, ef } = contexto(), nome = new Map(cron.aulas.map(a => [a.n, a])), q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const l = ef.filter(r => ['bloco', 'misto', 'prova'].includes(r.tipo)).map(r => { const a = nome.get(r.aulaId), t = r.acertos + r.erros;
+      return [br(r.data), { bloco: 'Revisão', misto: 'Questões mistas', prova: 'Prova' }[r.tipo], a?.modulo || r.categoria || '', a?.nome || r.nome || '', r.acertos, r.erros, t, Math.round(r.acertos / t * 100)].map(q).join(';'); });
+    const url = URL.createObjectURL(new Blob(['\ufeff' + ['Data;Tipo;Área;Assunto;Acertos;Erros;Total;Percentual', ...l].join('\r\n')], { type: 'text/csv' }));
+    Object.assign(document.createElement('a'), { href: url, download: `lancamentos-teot-${L.hoje()}.csv` }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
   sair: () => S.sair()
 };
 
 tela.addEventListener('click', e => { const b = e.target.closest('button[data-ac]'); if (b) acoes[b.dataset.ac]?.(b.dataset.id, b); });
+// Dica ao tocar ou passar o mouse nos gráficos.
+const dica = Object.assign(document.createElement('div'), { id: 'dica', hidden: true }); document.body.append(dica);
+function mostrarDica(e) {
+  const m = e.target.closest?.('[data-dica]'); if (!m) return void (dica.hidden = true);
+  const [t, v, d] = m.dataset.dica.split('|'); dica.replaceChildren(...[['b', v + ' '], ['span', d], ['div', t]].map(([k, x]) => Object.assign(document.createElement(k), { textContent: x })));
+  dica.hidden = false; const l = dica.offsetWidth; dica.style.left = Math.max(8, Math.min(innerWidth - l - 8, e.clientX - l / 2)) + 'px'; dica.style.top = Math.max(8, e.clientY - dica.offsetHeight - 18) + 'px';
+}
+document.addEventListener('pointermove', mostrarDica); document.addEventListener('pointerdown', mostrarDica); addEventListener('scroll', () => dica.hidden = true, { passive: true });
 tela.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, erro = f.querySelector('#erro'); erro.textContent = '';
