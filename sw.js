@@ -1,5 +1,5 @@
 // Mude o número abaixo sempre que publicar uma alteração.
-const VERSAO = 'teot-v4';
+const VERSAO = 'teot-v5';
 const ARQUIVOS = ['./', 'index.html', 'style.css', 'app.js', 'logic.js', 'stats.js', 'analise.js', 'store.js', 'firebase-config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 const SDK = ['app', 'auth', 'firestore'].map(n => `https://www.gstatic.com/firebasejs/13.5.1/firebase-${n}.js`);
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(VERSAO).then(c => c.addAll([...ARQUIVOS, ...SDK]))); });

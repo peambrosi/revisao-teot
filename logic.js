@@ -185,7 +185,9 @@ export function dividirAtraso({ itens, feitoHoje, dia, cfg }) {
 // Projeção de questões por semana até a prova.
 export function projetar({ cron, est, dia, cfg }) {
   const e = structuredClone(est), semanas = [];
-  for (let d = dia, i = 0; d < PROVA; d = soma(d, 1), i++) {
+  // Antes da primeira aula não há o que projetar.
+  const primeira = cron.aulas.map(a => a.data).sort()[0], comeco = Object.keys(est).length || dia > primeira ? dia : primeira;
+  for (let d = comeco, i = 0; d < PROVA; d = soma(d, 1), i++) {
     for (const a of cron.aulas) if (!e[a.n] && (a.data > dia ? a.data : dia) === d) e[a.n] = novoEstado(d, cfg);
     const r = montarDia({ cron, est: e, dia: d, cfg, feitoHoje: 0 });
     let q = 0;
